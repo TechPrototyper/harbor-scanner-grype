@@ -101,7 +101,7 @@ Register the adapter with **"Use internal registry address"** enabled
 Harbor then hands the adapter `registry.url = http://harbor-core:80`, whose
 token realm is `http://harbor-core:80/service/token`. With the external
 address Harbor answers with `realm="https://<external-ip>/service/token"`
-and Grype 0.112 refuses it: `invalid realm in www-authenticate: realm host
+and Grype (0.112, when this was verified) refuses it: `invalid realm in www-authenticate: realm host
 "<registry-ip>" is a private or link-local address` (SSRF guard in the
 registry client). Consequently the chart runs with
 `config.registryUseHTTP: true` (plain HTTP to harbor-core inside the
