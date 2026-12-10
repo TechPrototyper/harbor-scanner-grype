@@ -40,7 +40,7 @@ func main() {
 	})
 
 	scanner := harbor.Scanner{Name: "Grype", Vendor: "Anchore"}
-	version, dbBuilt, err := runner.Version(context.Background())
+	version, err := runner.Version(context.Background())
 	if err != nil {
 		logger.Warn("grype version unavailable", "error", err.Error())
 	} else {
@@ -48,14 +48,13 @@ func main() {
 		logger.Info("grype ready", "version", version)
 	}
 
-	// Recent Grype releases omit the DB from `grype version`; ask the DB itself.
-	if built, err := runner.DBBuilt(context.Background()); err == nil {
-		dbBuilt = built
-	}
-	if !dbBuilt.IsZero() {
-		logger.Info("grype db present", "db_built_at", dbBuilt.UTC().Format(time.RFC3339))
+	// `grype version` does not report the DB; ask the DB itself. The call is
+	// bounded by the runner's InfoTimeout.
+	dbBuilt, err := runner.DBBuilt(context.Background())
+	if err != nil {
+		logger.Warn("grype db build time unavailable", "error", err.Error())
 	} else {
-		logger.Warn("grype db build time unavailable")
+		logger.Info("grype db present", "db_built_at", dbBuilt.UTC().Format(time.RFC3339))
 	}
 
 	var dbUpdatedAt func() time.Time
