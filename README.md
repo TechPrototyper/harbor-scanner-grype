@@ -130,8 +130,10 @@ against a checked-in fixture.
 
 ## Status
 
-Working and tested against Harbor 2.15 with Grype 0.112. First live scan: the adapter scanning
-its own image, 115 findings, 8 critical, about 40 seconds including database load.
+Working and tested against Harbor 2.15. The first live scan ran with Grype 0.112: the adapter
+scanning its own image, 115 findings, 8 critical, about 40 seconds including database load. The
+image now defaults to Grype v0.122.1 (`GRYPE_VERSION` in the Dockerfile); the unit tests run
+against output captured from Grype 0.112.0.
 
 Not yet covered: SBOM ingestion (Harbor can hand over an SBOM instead of a reference),
 horizontal scaling (the job store is in-memory, so run one replica), and a Grype DB volume
