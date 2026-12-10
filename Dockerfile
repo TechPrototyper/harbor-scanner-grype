@@ -4,7 +4,7 @@ ARG GRYPE_VERSION=v0.122.1
 
 # Stage 1: build the adapter. Standard-library-only, so there is no
 # go.sum to vendor; CGO_ENABLED=0 produces a static binary.
-FROM --platform=$BUILDPLATFORM golang:1.26 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27 AS builder
 ARG TARGETOS=linux
 ARG TARGETARCH
 WORKDIR /src
