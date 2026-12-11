@@ -54,8 +54,10 @@ type VulnerabilityMetadata struct {
 	CWEs        []CWE    `json:"cwes,omitempty"`
 }
 
-// CWE is an entry of vulnerability.cwes; Grype names the identifier "cwe".
+// CWE is an entry of vulnerability.cwes; Grype names the identifier "cwe"
+// and the CVE it belongs to "cve".
 type CWE struct {
+	CVE    string `json:"cve,omitempty"`
 	ID     string `json:"cwe"`
 	Source string `json:"source,omitempty"`
 }
