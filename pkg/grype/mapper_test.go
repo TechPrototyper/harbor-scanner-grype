@@ -269,3 +269,94 @@ func TestPreferredCVSSFirstOfEachVersion(t *testing.T) {
 		t.Errorf("v2-only entry must fill the v2 slot only: %+v", b.PreferredCVSS)
 	}
 }
+
+func TestMapPicksFixForInstalledBranch(t *testing.T) {
+	doc := &Document{Matches: []Match{{
+		Vulnerability: Vulnerability{
+			VulnerabilityMetadata: VulnerabilityMetadata{ID: "CVE-2026-0001", Severity: "High"},
+			Fix:                   Fix{Versions: []string{"17.0.21.1", "21.0.13.1", "25.0.5.1", "27.0.1.1"}, State: "fixed"},
+		},
+		MatchDetails: []MatchDetails{{Fix: &FixDetails{SuggestedVersion: "21.0.13.1"}}},
+		Artifact:     Package{Name: "openjdk", Version: "21.0.13+9-LTS"},
+	}}}
+	rep := mustMap(t, newTestMapper(), doc)
+	if got := findItem(t, rep, "CVE-2026-0001").FixVersion; got != "21.0.13.1" {
+		t.Errorf("fix_version = %q, want 21.0.13.1", got)
+	}
+}
+
+func TestFixVersion(t *testing.T) {
+	log4j := []string{"2.3.2", "2.12.4", "2.17.1"}
+	suggest := func(v string) MatchDetails { return MatchDetails{Fix: &FixDetails{SuggestedVersion: v}} }
+	for _, tc := range []struct {
+		name     string
+		details  []MatchDetails
+		versions []string
+		want     string
+	}{
+		{
+			name:     "suggestion wins over the oldest branch",
+			details:  []MatchDetails{suggest("2.17.1")},
+			versions: log4j,
+			want:     "2.17.1",
+		},
+		{
+			name:     "first non-empty suggestion, in detail order",
+			details:  []MatchDetails{{}, {Fix: &FixDetails{}}, suggest("2.17.1"), suggest("2.12.4")},
+			versions: log4j,
+			want:     "2.17.1",
+		},
+		{
+			name:     "no suggestion falls back to the first entry",
+			details:  []MatchDetails{{}},
+			versions: log4j,
+			want:     "2.3.2",
+		},
+		{
+			name:     "no details falls back to the first entry",
+			versions: log4j,
+			want:     "2.3.2",
+		},
+		{
+			name:    "nothing fixed",
+			details: []MatchDetails{{}},
+			want:    "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := Match{MatchDetails: tc.details, Vulnerability: Vulnerability{Fix: Fix{Versions: tc.versions}}}
+			if got := fixVersion(m); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Cut from a real Grype v0.122.1 scan of eclipse-temurin:21.0.13_9-jre:
+// fix.versions spans several release lines, suggestedVersion names the
+// installed one.
+// cwe_ids are not checked: Grype writes cwes[].cwe, the model reads cwes[].id
+// (TODO(#3)).
+func TestMapFixVersionFromRealGrype(t *testing.T) {
+	raw, err := os.ReadFile("testdata/grype-multi-branch.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc Document
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	rep := mustMap(t, newTestMapper(), &doc)
+	if len(rep.Vulnerabilities) != 3 {
+		t.Fatalf("got %d items %v, want 3", len(rep.Vulnerabilities), ids(rep))
+	}
+	for id, want := range map[string]string{
+		"CVE-2026-114938": "21.0.13.1",
+		"CVE-2026-114939": "21.0.13.1",
+		"CVE-2026-97054":  "1.27.4", // GO-2026-6859, reported under its CVE
+	} {
+		if got := findItem(t, rep, id).FixVersion; got != want {
+			t.Errorf("%s: fix_version = %q, want %q", id, got, want)
+		}
+	}
+}

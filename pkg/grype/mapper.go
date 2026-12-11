@@ -46,7 +46,8 @@ const (
 //   - one item per (id, package, version); duplicates are merged, links
 //     unioned, first layer kept
 //   - severity mapped 1:1 (Critical/High/Medium/Low/Negligible/Unknown)
-//   - fix_version = first fix.versions entry, empty otherwise
+//   - fix_version = first non-empty matchDetails[].fix.suggestedVersion,
+//     else first fix.versions entry, else empty
 //   - links = dataSource first, then urls, deduplicated, in order
 //   - preferred_cvss from the first CVSS 3.x and first CVSS 2.x entry
 //   - cwe_ids from cwes
@@ -137,7 +138,7 @@ func newItem(match Match, id string) harbor.VulnerabilityItem {
 		ID:               id,
 		Pkg:              a.Name,
 		Version:          a.Version,
-		FixVersion:       firstFixVersion(v.Fix.Versions),
+		FixVersion:       fixVersion(match),
 		Severity:         MapSeverity(v.Severity),
 		Description:      v.Description,
 		Links:            matchLinks(match),
@@ -251,9 +252,29 @@ func cweIDs(cwes []CWE) []string {
 	return ids
 }
 
-func firstFixVersion(versions []string) string {
-	if len(versions) > 0 {
-		return versions[0]
+// fixVersion returns the match's first suggestion, else its first
+// fix.versions entry, else empty. The fallback is the previous behaviour, for
+// matches without a suggestion (older Grype, or a version Grype could not
+// compare); for a list spanning several release lines it is the oldest
+// line's fix.
+func fixVersion(match Match) string {
+	if s := firstSuggestion(match.MatchDetails); s != "" {
+		return s
+	}
+	if v := match.Vulnerability.Fix.Versions; len(v) > 0 {
+		return v[0]
+	}
+	return ""
+}
+
+// firstSuggestion returns the first non-empty fix.suggestedVersion across the
+// match details: the smallest fix above the installed version, which Grype
+// computes per match.
+func firstSuggestion(details []MatchDetails) string {
+	for _, d := range details {
+		if d.Fix != nil && d.Fix.SuggestedVersion != "" {
+			return d.Fix.SuggestedVersion
+		}
 	}
 	return ""
 }
