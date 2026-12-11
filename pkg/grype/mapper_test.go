@@ -2,6 +2,7 @@ package grype
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -358,5 +359,77 @@ func TestMapFixVersionFromRealGrype(t *testing.T) {
 		if got := findItem(t, rep, id).FixVersion; got != want {
 			t.Errorf("%s: fix_version = %q, want %q", id, got, want)
 		}
+	}
+}
+
+// Duplicates merge into one item; a later match with a better fix source
+// (suggestion, then fix.versions, then none) supplies fix_version and the fix
+// attributes, everything else stays with the first match. The first case is
+// what Grype reports with CPE matching on: an NVD match without a fix ahead of
+// the GHSA match with one.
+func TestMapMergeKeepsBestFix(t *testing.T) {
+	const cve, ghsa = "CVE-2026-57281", "GHSA-cfj9-2vgr-hpxp"
+	// match builds match n (1, 2); its namespace, matcher and severity name
+	// n. id may be a GHSA that PreferCVE rewrites to the CVE.
+	match := func(n int, id, state, suggestion string, versions ...string) Match {
+		m := Match{
+			Vulnerability: Vulnerability{
+				VulnerabilityMetadata: VulnerabilityMetadata{
+					ID:        id,
+					Severity:  map[int]string{1: "High", 2: "Medium"}[n],
+					Namespace: fmt.Sprintf("ns-%d", n),
+				},
+				Fix: Fix{Versions: versions, State: state},
+			},
+			RelatedVulnerabilities: []VulnerabilityMetadata{{ID: cve}},
+			MatchDetails:           []MatchDetails{{Matcher: fmt.Sprintf("matcher-%d", n)}},
+			Artifact:               Package{Name: "script-security", Version: "1294.v99333c047434"},
+		}
+		if suggestion != "" {
+			m.MatchDetails[0].Fix = &FixDetails{SuggestedVersion: suggestion}
+		}
+		return m
+	}
+	const fix = "1402.1405.vc96e74964250"
+	for _, tc := range []struct {
+		name    string
+		matches []Match
+		winner  int
+		fix     string
+	}{
+		{"NVD without fix first, GHSA with suggestion later", []Match{match(1, cve, "", ""), match(2, ghsa, "fixed", fix, fix)}, 2, fix},
+		{"suggestion first is kept", []Match{match(1, ghsa, "fixed", fix, fix), match(2, cve, "fixed", "1400", "1400")}, 1, fix},
+		{"fallback first, suggestion later", []Match{match(1, cve, "fixed", "", "1300", fix), match(2, ghsa, "fixed", fix, fix)}, 2, fix},
+		{"no fix anywhere keeps the first", []Match{match(1, cve, "not-fixed", ""), match(2, ghsa, "unknown", "")}, 1, ""},
+		{"suggestion first, no fix later", []Match{match(1, ghsa, "fixed", fix, fix), match(2, cve, "", "")}, 1, fix},
+		{"no fix first, fix.versions later", []Match{match(1, cve, "not-fixed", ""), match(2, ghsa, "fixed", "", fix)}, 2, fix},
+		{"winner drops the first match's grype_id and fix_state", []Match{match(1, ghsa, "not-fixed", ""), match(2, cve, "", fix, fix)}, 2, fix},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rep := mustMap(t, newTestMapper(), &Document{Matches: tc.matches})
+			if len(rep.Vulnerabilities) != 1 {
+				t.Fatalf("got %d items %v, want 1", len(rep.Vulnerabilities), ids(rep))
+			}
+			it := findItem(t, rep, cve)
+			w := tc.matches[tc.winner-1]
+			if it.FixVersion != tc.fix {
+				t.Errorf("fix_version = %q, want %q", it.FixVersion, tc.fix)
+			}
+			got, ok := it.VendorAttributes[AttrFixState]
+			if want := w.Vulnerability.Fix.State; ok != (want != "") || (ok && got != want) {
+				t.Errorf("fix_state = %v, want match %d's %q", got, tc.winner, want)
+			}
+			for attr, prefix := range map[string]string{AttrNamespace: "ns", AttrMatcher: "matcher"} {
+				if got, want := it.VendorAttributes[attr], fmt.Sprintf("%s-%d", prefix, tc.winner); got != want {
+					t.Errorf("%s = %v, want %s", attr, got, want)
+				}
+			}
+			if _, ok := it.VendorAttributes[AttrGrypeID]; ok != (w.Vulnerability.ID != cve) {
+				t.Errorf("grype_id present = %v, want %v", ok, w.Vulnerability.ID != cve)
+			}
+			if it.Severity != harbor.SevHigh {
+				t.Errorf("severity = %v, want the first match's High", it.Severity)
+			}
+		})
 	}
 }
