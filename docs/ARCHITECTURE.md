@@ -50,7 +50,7 @@ Dependency direction: `api -> job, grype, harbor`; `grype -> harbor`;
 |---|---|
 | `id` | `vulnerability.id`; if not `CVE-*` and `PreferCVE`, first `relatedVulnerabilities[].id` that starts with `CVE-` (original kept in `vendor_attributes.grype_id`) |
 | `package`, `version` | `artifact.name`, `artifact.version` |
-| `fix_version` | `vulnerability.fix.versions[0]` or empty |
+| `fix_version` | first non-empty `matchDetails[].fix.suggestedVersion`, else `vulnerability.fix.versions[0]`, else empty |
 | `severity` | `vulnerability.severity`, case-insensitive, 1:1 to Harbor's Critical/High/Medium/Low/Negligible/Unknown |
 | `description` | `vulnerability.description` |
 | `links` | `dataSource`, then `urls`, then related vulnerabilities' `dataSource`+`urls`; deduplicated, order kept |
@@ -60,7 +60,11 @@ Dependency direction: `api -> job, grype, harbor`; `grype -> harbor`;
 | `vendor_attributes` | `purl`, `namespace`, `matcher` (first matchDetails), `fix_state`, `grype_id` |
 
 Items with equal `(id, package, version)` are merged: links unioned,
-first layer wins. Items are sorted by severity desc, id asc, package
+first layer wins. A later duplicate with a better fix source
+(`suggestedVersion`, then `fix.versions`, then none) supplies
+`fix_version` and the `fix_state`, `matcher`, `namespace` and
+`grype_id` attributes; on a tie the earlier match keeps them, and
+everything else, severity included, stays with the first match. Items are sorted by severity desc, id asc, package
 asc. Report severity = max item severity, `Unknown` for an empty report.
 
 ## Metadata
